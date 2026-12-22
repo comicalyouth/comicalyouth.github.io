@@ -667,15 +667,14 @@ const STAFF_SHEET_CSV_URL = "";
 // Googleフォームのグリッド行ラベル（列見出しに含まれる文字列）→ 日付・拠点 の対応表
 // ★毎月、対象月の開催日に合わせてここを書き換える
 const FORM_ROW_TO_EVENT = [
-  { label: "8/7(金) エルパ",   date: "2026-08-07", placeId: "elpa" },
-  { label: "8/12(水) FWI",     date: "2026-08-12", placeId: "fwi" },
-  { label: "8/13(木) 大野こみかる", date: "2026-08-13", placeId: "vio" },
-  { label: "8/14(金) エルパ",  date: "2026-08-14", placeId: "elpa" },
-  { label: "8/16(日) 大野",    date: "2026-08-16", placeId: "vio" },
-  { label: "8/18(火) 美浜",    date: "2026-08-18", placeId: "mihama" },
-  { label: "8/21(金) エルパ",  date: "2026-08-21", placeId: "elpa" },
-  { label: "8/26(水) ベル",    date: "2026-08-26", placeId: "bell" },
-  { label: "8/28(金) エルパ",  date: "2026-08-28", placeId: "elpa" },
+  { label: "1/8(金) エルパ", date: "2027-01-08", placeId: "elpa" },
+  { label: "1/13(水) FWI", date: "2027-01-13", placeId: "fwi" },
+  { label: "1/14(木) 永平寺", date: "2027-01-14", placeId: "eiheiji" },
+  { label: "1/15(金) エルパ", date: "2027-01-15", placeId: "elpa" },
+  { label: "1/19(火) 美浜", date: "2027-01-19", placeId: "mihama" },
+  { label: "1/22(金) エルパ", date: "2027-01-22", placeId: "elpa" },
+  { label: "1/27(水) ベル", date: "2027-01-27", placeId: "bell" },
+  { label: "1/29(金) エルパ", date: "2027-01-29", placeId: "elpa" },
 ];
 
 // 出欠カバー状況を判定（通し1人以上 or 前半+後半が揃っていれば「full」）
@@ -1431,6 +1430,17 @@ async function saveCalendarPageImage() {
 }
 
 // ② 場所と時間の一覧画像（バッジでは省略される拠点名・時間・注意事項を、大きな文字でそのまま読ませる）
+// 一覧画像の小さい写真（拠点の1枚目）。読めなければ写真なしで描く
+function loadThumb(src) {
+  return new Promise(resolve => {
+    if (!src) return resolve(null);
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
 async function saveScheduleListImage() {
   const btn = document.querySelector(".instagram-btn-2");
   btn.textContent = "📋 画像生成中...";
@@ -1444,7 +1454,14 @@ async function saveScheduleListImage() {
     const sideMargin = 44;
     const rowGap = 16;
 
-    const rows = allEvents.map(ev => {
+    const thumbs = await Promise.all(allEvents.map(ev => {
+      // 同じ拠点が続く月は、写真を順番に変える
+      const list = (ev.photos || (PLACES[ev.placeId] || {}).photos || []).filter(Boolean);
+      const nth = allEvents.filter(e => e.placeId === ev.placeId).indexOf(ev);
+      return loadThumb(list[nth % list.length]);
+    }));
+
+    const rows = allEvents.map((ev, i) => {
       const d = new Date(ev.date);
       const place = PLACES[ev.placeId] || {};
       const noteParts = [];
@@ -1453,8 +1470,10 @@ async function saveScheduleListImage() {
       const coupon = ev.overrideCoupon || place.coupon;
       if (coupon) noteParts.push(coupon);
       const noteText = noteParts.join("　");
-      const rowH = noteText ? 118 : 84;
-      return { ev, d, place, noteText, rowH };
+      const staffText = ev.staff && ev.staff.length
+        ? `${[...new Set(ev.staff.map(s => s.name))].join("・")} がいます` : "";
+      const rowH = 118 + (staffText ? 40 : 0);
+      return { ev, d, place, noteText, staffText, rowH, thumb: thumbs[i] };
     });
 
     const topMargin = 44;
@@ -1496,7 +1515,7 @@ async function saveScheduleListImage() {
     let y = listTop;
     const rowX = sideMargin;
     const rowW = targetW - sideMargin * 2;
-    rows.forEach(({ ev, d, place, noteText, rowH }) => {
+    rows.forEach(({ ev, d, place, noteText, staffText, rowH, thumb }) => {
       ctx.save();
       ctx.shadowColor = "rgba(43,43,43,0.08)";
       ctx.shadowBlur = 10;
@@ -1510,7 +1529,19 @@ async function saveScheduleListImage() {
       roundRectPath(ctx, rowX, y, 10, rowH, 5);
       ctx.fill();
 
-      const textX = rowX + 30;
+      // 写真（枠に合わせて中央を切り抜く）
+      if (thumb) {
+        const tw = 150, th = rowH - 16;
+        const r = Math.max(tw / thumb.width, th / thumb.height);
+        ctx.save();
+        roundRectPath(ctx, rowX + 22, y + 8, tw, th, 10);
+        ctx.clip();
+        ctx.drawImage(thumb, (thumb.width - tw / r) / 2, (thumb.height - th / r) / 2, tw / r, th / r,
+                      rowX + 22, y + 8, tw, th);
+        ctx.restore();
+      }
+
+      const textX = rowX + (thumb ? 194 : 30);
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
 
@@ -1538,7 +1569,15 @@ async function saveScheduleListImage() {
         ctx.textAlign = "left";
         ctx.font = `bold 27px 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif`;
         ctx.fillStyle = "#E86A1A";
-        ctx.fillText(noteText, textX, y + 90);
+        ctx.fillText(noteText, textX, y + 90, rowX + rowW - 24 - textX);
+      }
+
+      // 運営メンバー
+      if (staffText) {
+        ctx.textAlign = "left";
+        ctx.font = `bold 26px 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif`;
+        ctx.fillStyle = "#555555";
+        ctx.fillText(staffText, textX, y + (noteText ? 128 : 90), rowX + rowW - 24 - textX);
       }
 
       y += rowH + rowGap;
