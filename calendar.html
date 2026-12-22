@@ -722,15 +722,19 @@ async function loadStaffDataFromSheet() {
     if (rows.length < 2) return;
 
     const header = rows[0];
-    // 「お名前」列を特定
-    const nameColIdx = header.findIndex(h => h.includes("名前"));
+    // 名前はプルダウン（お名前）と、名簿にない人の記入欄の2列
+    const nameColIdx = header.findIndex(h => h.includes("お名前"));
+    const otherColIdx = header.findIndex(h => h.includes("名簿にない人"));
     // グリッド各列 → 対応する日付/拠点をマッピング
     const colMap = header.map(h => FORM_ROW_TO_EVENT.find(ev => h.includes(ev.label)) || null);
 
     const newData = {};
     for (let r = 1; r < rows.length; r++) {
       const row = rows[r];
-      const name = nameColIdx >= 0 ? (row[nameColIdx] || "").trim() : "";
+      const picked = nameColIdx >= 0 ? (row[nameColIdx] || "").trim() : "";
+      const other  = otherColIdx >= 0 ? (row[otherColIdx] || "").trim() : "";
+      // 記入欄があれば優先。「名簿にない」を選んだだけの行は飛ばす
+      const name = other || (picked.startsWith("名簿にない") ? "" : picked);
       if (!name) continue;
       row.forEach((cell, c) => {
         const ev = colMap[c];
